@@ -1,0 +1,9 @@
+node_modules
+dist
+.DS_Store
+wallet.json
+.agents-ack.json
+data/last-deploy.json
+data/agent_state.sqlite
+data/agent_state.sqlite-shm
+data/agent_state.sqlite-wal

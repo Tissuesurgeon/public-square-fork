@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PermaSquare — Public Square</title>
+    <meta
+      name="description"
+      content="Twitter-style permaweb social layer on Arweave. Wallet auth, fork-aware UI."
+    />
+    <link rel="stylesheet" href="./ui/styles/themes.css" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-layout" id="app-root">
+      <aside class="sidebar" aria-label="Primary">
+        <div class="sidebar-sticky">
+          <div id="sidebar-inner"></div>
+        </div>
+      </aside>
+
+      <div class="main-stream">
+        <header class="stream-topbar">
+          
+        </header>
+
+        <div id="feed-tabs" class="feed-tabs-host"></div>
+
+        <div id="forks-panel" class="forks-panel-host"></div>
+
+        <div id="profile-header" class="profile-header-host"></div>
+        <div id="profile-tabs" class="profile-tabs-host"></div>
+
+        <div id="settings-slot" class="settings-slot-host"></div>
+
+        <div id="composer-wrap" class="composer-wrap"></div>
+
+        <p id="status" class="status-banner" role="status"></p>
+
+        <div id="feed-list" class="feed-list" role="feed"></div>
+        <p id="feed-empty" class="feed-empty hidden" aria-live="polite">No posts found for this view.</p>
+      </div>
+
+      <aside class="right-panel" aria-label="Trending and suggestions">
+        <div class="right-panel-sticky">
+          <div class="right-panel-top">
+            <button type="button" class="btn-connect right-panel-wallet-btn wallet-connect-trigger">
+              Connect Wallet
+            </button>
+          </div>
+          <div id="right-inner" class="right-panel-body"></div>
+          <p class="feed-caption feed-caption-right" aria-live="polite">
+            <span id="feed-caption-text">Latest public notes indexed by Arweave GraphQL tags.</span>
+          </p>
+        </div>
+      </aside>
+    </div>
+
+    <div
+      id="feed-query-modal"
+      class="feed-query-modal hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="feed-query-title"
+      aria-hidden="true"
+    >
+      <div class="feed-query-dialog">
+        <header class="feed-query-header">
+          <div>
+            <h2 id="feed-query-title">Feed GraphQL</h2>
+            <p class="feed-query-subtitle">Query text for this feed view.</p>
+          </div>
+          <button type="button" id="feed-query-close" class="feed-query-close" aria-label="Close">×</button>
+        </header>
+        <div class="feed-query-body">
+          <pre class="feed-query-code"><code id="feed-query-code"></code></pre>
+        </div>
+        <footer class="feed-query-footer">
+          <button type="button" id="feed-query-copy" class="feed-query-copy">Copy query</button>
+        </footer>
+      </div>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

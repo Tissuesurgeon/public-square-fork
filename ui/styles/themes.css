@@ -1,0 +1,26 @@
+/* PermaSquare palette — violet / stone (not Twitter blue) */
+:root {
+  --bg: #faf9fc;
+  --text: #18181b;
+  --card: #ffffff;
+  --border: #e4e4e7;
+  --accent: #6d28d9;
+  --accent-hover: #5b21b6;
+  --muted: #71717a;
+  --subtle-bg: #f4f4f5;
+  --banner-end: #4c1d95;
+  --like-active: #be185d;
+}
+
+[data-theme='dark'] {
+  --bg: #09090b;
+  --text: #fafafa;
+  --card: #18181b;
+  --border: #3f3f46;
+  --accent: #a78bfa;
+  --accent-hover: #c4b5fd;
+  --muted: #a1a1aa;
+  --subtle-bg: #27272a;
+  --banner-end: #6d28d9;
+  --like-active: #f472b6;
+}

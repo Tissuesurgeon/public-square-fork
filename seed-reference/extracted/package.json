@@ -1,0 +1,36 @@
+{
+  "name": "arweave-ao-template-lite",
+  "version": "1.0.0",
+  "description": "Starter template for Arweave + AO web apps",
+  "type": "module",
+  "scripts": {
+    "agents:ack": "node scripts/agents-ack.mjs",
+    "prebuild": "node scripts/require-agents-ack.mjs && ALLOW_UNDEPLOYED_SOURCE=1 node scripts/agent-policy-check.mjs --context=prebuild",
+    "policy:check": "node scripts/agent-policy-check.mjs --context=policy-check",
+    "build": "node scripts/build.mjs && node scripts/build-deploy-hook.mjs",
+    "predeploy": "node scripts/agent-policy-check.mjs --context=predeploy",
+    "deploy": "node scripts/deploy.mjs --app-name=Arweave-AO-Template-Lite --app-version=1.0.0",
+    "predeploy:up": "node scripts/agent-policy-check.mjs --context=predeploy",
+    "wallet:new": "node scripts/generate-wallet.mjs",
+    "deploy:ship": "npm run build && npm run deploy --",
+    "deploy:up": "ALLOW_UNDEPLOYED_SOURCE=1 SKIP_BUILD_DEPLOY=1 npm run build && node scripts/deploy-up.mjs",
+    "ship": "node scripts/ship.mjs",
+    "preview": "npx serve dist",
+    "start": "npm run build && npx serve dist"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@ardrive/turbo-sdk": "^1.41.0",
+    "@permaweb/libs": "^0.0.86",
+    "arweave": "^1.15.7",
+    "dompurify": "^3.3.1",
+    "esbuild": "^0.27.3",
+    "marked": "^17.0.2",
+    "mime-types": "^3.0.2"
+  },
+  "devDependencies": {
+    "permaweb-deploy": "^3.2.1"
+  }
+}

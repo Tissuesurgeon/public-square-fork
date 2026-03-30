@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Public Square</title>
+    <meta
+      name="description"
+      content="A permaweb public square where wallet-authenticated users post and discover messages on Arweave."
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand-block">
+          <span class="brand-mark" role="img" aria-label="ChronoWire bench logo"></span>
+          <div>
+            <h1 class="brand-title">Public Square</h1>
+            <p class="brand-subtitle">An open forum on Arweave</p>
+          </div>
+        </div>
+
+        <div class="wallet-block">
+          <button id="connect-wallet-btn" type="button" class="connect-btn">Connect</button>
+        </div>
+      </header>
+
+      <main class="main-layout">
+        <section class="composer-card">
+          <h2>Write a Post</h2>
+          <p class="composer-help">
+            Posts are immutable Arweave transactions
+          </p>
+
+          <div id="reply-context" class="reply-context hidden">
+            <span id="reply-context-text"></span>
+            <button id="clear-reply-btn" type="button">Clear</button>
+          </div>
+
+          <form id="composer-form" class="composer-form">
+            <label for="post-content" class="sr-only">Post content</label>
+            <textarea
+              id="post-content"
+              maxlength="500"
+              placeholder="Share something with the public square..."
+              required
+            ></textarea>
+
+            <div class="composer-actions">
+              <span id="composer-count">0 / 500</span>
+              <button id="publish-btn" type="submit">Publish</button>
+            </div>
+          </form>
+
+          <p id="status" class="status">Connect a wallet to publish, or browse the global feed now.</p>
+        </section>
+
+        <section class="feed-card">
+          <div class="feed-toolbar">
+            <div class="feed-tabs" role="tablist" aria-label="Feed filters">
+              <button id="tab-global" class="feed-tab active" type="button">Global</button>
+              <button id="tab-mine" class="feed-tab" type="button">My Posts</button>
+              <button id="tab-thread" class="feed-tab hidden" type="button">Thread</button>
+            </div>
+            <div class="feed-actions">
+              <button id="refresh-btn" type="button">Refresh</button>
+              <button id="load-more-btn" type="button">Load More</button>
+            </div>
+          </div>
+
+          <p id="feed-caption" class="feed-caption">
+            <span id="feed-caption-text">Latest public notes indexed by Arweave GraphQL tags.</span>
+            <button
+              id="feed-query-toggle"
+              class="feed-caption-link"
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded="false"
+            >
+              Integrate this feed
+            </button>
+          </p>
+          <div id="feed-list" class="feed-list"></div>
+          <p id="feed-empty" class="feed-empty hidden">No posts found for this view.</p>
+        </section>
+        </main>
+    </div>
+
+    <div
+      id="feed-query-modal"
+      class="feed-query-modal hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="feed-query-title"
+      aria-hidden="true"
+    >
+      <div class="feed-query-dialog">
+        <header class="feed-query-header">
+          <div>
+            <h2 id="feed-query-title">Feed Integration</h2>
+            <p class="feed-query-subtitle">Copy the GraphQL query and variables used for this feed.</p>
+          </div>
+          <button id="feed-query-close" class="feed-query-close" type="button" aria-label="Close">
+            ×
+          </button>
+        </header>
+        <div class="feed-query-body">
+          <pre class="feed-query-code" aria-live="polite"><code id="feed-query-code"></code></pre>
+        </div>
+        <footer class="feed-query-footer">
+          <button id="feed-query-copy" class="feed-query-copy" type="button">Copy query</button>
+        </footer>
+      </div>
+    </div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
