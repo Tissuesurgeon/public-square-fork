@@ -7,7 +7,18 @@ export const MOCK_POSTS = [
     timestamp: Math.floor(Date.now() / 1000) - 3600,
     inReplyTo: '',
     context: 'mock-1',
-    forkOf: ''
+    forkOf: '',
+    attachments: []
+  },
+  {
+    id: 'mock-reply-1',
+    actorAddress: 'mock2222222222222222222222222222222',
+    content: 'Nested replies appear under the root post in the feed.',
+    timestamp: Math.floor(Date.now() / 1000) - 3500,
+    inReplyTo: 'mock-1',
+    context: 'mock-1',
+    forkOf: '',
+    attachments: []
   },
   {
     id: 'mock-2',
@@ -16,6 +27,7 @@ export const MOCK_POSTS = [
     timestamp: Math.floor(Date.now() / 1000) - 7200,
     inReplyTo: '',
     context: 'mock-2',
-    forkOf: ''
+    forkOf: '',
+    attachments: []
   }
 ];

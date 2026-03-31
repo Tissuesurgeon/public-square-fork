@@ -1,6 +1,6 @@
 /** Tags written on new posts (must match the original Public Square protocol). */
 export const APP_NAME = 'ChronoWire-Public-Square';
-export const APP_VERSION = '2.0.0';
+export const APP_VERSION = '2.1.0';
 
 /**
  * GraphQL feed: transactions with App-Name in this list are OR-matched.
@@ -16,6 +16,10 @@ export const ARWEAVE_GATEWAY = (typeof process !== 'undefined' && process.env?.A
 export const GRAPHQL_URL = `${ARWEAVE_GATEWAY.replace(/\/+$/, '')}/graphql`;
 export const PERMISSIONS = ['ACCESS_ADDRESS', 'SIGN_TRANSACTION', 'DISPATCH'];
 export const MAX_POST_CHARS = 500;
+/** Max photos/videos per post */
+export const MAX_MEDIA_ATTACHMENTS = 4;
+export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 32 * 1024 * 1024;
 export const WALLET_CONNECT_NAME = 'ChronoWire Public Square';
 
 /** Seed app manifest this UI fork traces to (lineage). */

@@ -1,10 +1,14 @@
 import { state } from '../ui/state.js';
-import { ARWEAVE_GATEWAY } from '../ui/constants.js';
+import {
+  ARWEAVE_GATEWAY,
+  MAX_MEDIA_ATTACHMENTS,
+  MAX_IMAGE_BYTES,
+  MAX_VIDEO_BYTES
+} from '../ui/constants.js';
 import {
   renderApp,
   renderComposer,
   renderFeed,
-  renderFeedQueryModal,
   renderFeedTabs,
   renderStatus,
   renderTopBar,
@@ -17,11 +21,14 @@ import { getWalletApi, ensureWalletPermissions, shortAddress, avatarDataUrlForAd
 import {
   loadFeed,
   fetchPostById,
-  saveFollowingAddresses,
-  followingAddresses,
-  mergePosts
+  mergePosts,
+  applyFollowToggle,
+  refreshOnChainFollows
 } from '../ui/feed.js';
 import { publishPost } from '../ui/publish.js';
+
+/** Bumps on each route sync so overlapping hashchange + direct sync do not clobber feed state. */
+let syncRouteGeneration = 0;
 
 function setStatus(message, type = 'neutral') {
   state.statusMessage = message;
@@ -30,11 +37,24 @@ function setStatus(message, type = 'neutral') {
 }
 
 async function syncRouteAndFeed() {
+  const myGen = ++syncRouteGeneration;
   const { nav, param } = parseRoute();
   state.nav = nav;
+  if (nav !== 'forks') {
+    state.forksLineageDraft = null;
+  }
+
+  const feedComposerNav =
+    nav === 'home' || nav === 'explore' || (nav === 'profile' && state.walletAddress);
+  if (!feedComposerNav) {
+    state.replyingTo = null;
+    state.forkingFrom = null;
+    state._composerMediaFiles = [];
+  }
 
   if (nav === 'forks' && param) {
     state.forksLineageRoot = param;
+    state.forksLineageDraft = null;
   } else if (nav === 'forks') {
     state.forksLineageRoot = '';
   }
@@ -55,30 +75,41 @@ async function syncRouteAndFeed() {
   state.cursor = null;
   state.hasMore = true;
 
-  try {
-    if (nav === 'notifications' || nav === 'settings') {
-      renderApp();
-      return;
-    }
-    if (nav === 'forks' && !state.forksLineageRoot) {
-      state.posts = [];
-      renderApp();
-      return;
-    }
-    if (nav === 'profile' && !state.walletAddress) {
-      renderApp();
-      return;
-    }
+  let skipFeedLoad =
+    nav === 'notifications' ||
+    nav === 'settings' ||
+    (nav === 'forks' && !state.forksLineageRoot) ||
+    (nav === 'profile' && !state.walletAddress);
 
-    state.loadingFeed = true;
-    renderTopBar();
-    renderFeedTabs();
-    await loadFeed({ append: false });
-    setStatus(`Loaded ${state.posts.length} posts.`, 'ok');
+  if (nav === 'forks' && !state.forksLineageRoot) {
+    state.posts = [];
+  }
+
+  try {
+    if (!skipFeedLoad) {
+      state.loadingFeed = true;
+      renderTopBar();
+      renderFeedTabs();
+      await loadFeed({ append: false, autoPaginate: true });
+      if (myGen !== syncRouteGeneration) return;
+      setStatus(`Loaded ${state.posts.length} posts.`, 'ok');
+    }
   } catch (e) {
+    if (myGen !== syncRouteGeneration) return;
     setStatus(e.message || 'Failed to load feed.', 'error');
   } finally {
+    if (myGen !== syncRouteGeneration) return;
     state.loadingFeed = false;
+    if (
+      state.walletAddress &&
+      (state.nav === 'home' || state.nav === 'explore' || state.nav === 'profile')
+    ) {
+      try {
+        await refreshOnChainFollows(state.walletAddress);
+      } catch {
+        /* GraphQL may lag */
+      }
+    }
     renderApp();
   }
 }
@@ -103,6 +134,11 @@ async function connectWallet() {
     if (state.nav === 'profile') {
       await syncRouteAndFeed();
     } else {
+      try {
+        await refreshOnChainFollows(state.walletAddress);
+      } catch {
+        /* ignore */
+      }
       renderApp();
     }
     setStatus('Wallet connected.', 'ok');
@@ -127,12 +163,26 @@ function updateComposerMetrics() {
   }
 }
 
+function appendComposerMediaFiles(fileList) {
+  const incoming = Array.from(fileList || []);
+  let next = [...(state._composerMediaFiles || [])];
+  for (const file of incoming) {
+    if (next.length >= MAX_MEDIA_ATTACHMENTS) break;
+    if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) continue;
+    const cap = file.type.startsWith('video/') ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+    if (file.size > cap) continue;
+    next.push(file);
+  }
+  state._composerMediaFiles = next;
+}
+
 async function handlePublish(ev) {
   ev.preventDefault();
   const ta = document.getElementById('post-content');
   const content = (ta?.value || '').trim();
-  if (!content) {
-    setStatus('Write a message before publishing.', 'error');
+  const files = state._composerMediaFiles || [];
+  if (!content && files.length === 0) {
+    setStatus('Write a message or add a photo/video.', 'error');
     return;
   }
   if (content.length > 500) {
@@ -144,21 +194,31 @@ async function handlePublish(ev) {
     return;
   }
 
+  const attachments = [];
+  for (const file of files) {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    attachments.push({
+      data: buf,
+      contentType: file.type || 'application/octet-stream'
+    });
+  }
+
   state.publishing = true;
-  renderComposer();
-  renderTopBar();
-  setStatus('Publishing note to Arweave...', 'neutral');
+  renderApp();
+  setStatus('Publishing to Arweave (media uploads may require multiple approvals)…', 'neutral');
 
   try {
     const localPost = await publishPost({
       walletAddress: state.walletAddress,
       content,
+      attachments,
       replyingTo: state.replyingTo,
       forkingFrom: state.forkingFrom
     });
     mergePosts([localPost], true);
     state._composerValue = '';
     state._composerDraftLen = 0;
+    state._composerMediaFiles = [];
     state.replyingTo = null;
     state.forkingFrom = null;
     const v = localPost.verification?.ok
@@ -171,6 +231,25 @@ async function handlePublish(ev) {
     setStatus(`${msg}${recovery}`, 'error');
   } finally {
     state.publishing = false;
+    renderApp();
+  }
+}
+
+async function openThreadForPost(post) {
+  if (!post) return;
+  state.threadRoot = post.context || post.id;
+  state.mode = 'thread';
+  state.cursor = null;
+  state.hasMore = true;
+  state.loadingFeed = true;
+  renderApp();
+  try {
+    await loadFeed({ append: false, autoPaginate: true });
+    setStatus(`Thread view loaded.`, 'ok');
+  } catch (e) {
+    setStatus(e.message || 'Thread load failed.', 'error');
+  } finally {
+    state.loadingFeed = false;
     renderApp();
   }
 }
@@ -206,29 +285,24 @@ async function handlePostAction(ev) {
   }
 
   if (action === 'reply') {
+    const prevId = state.replyingTo?.id;
     state.replyingTo = post;
     state.forkingFrom = null;
+    if (prevId !== post.id) {
+      state._composerValue = '';
+      state._composerDraftLen = 0;
+      state._composerMediaFiles = [];
+    }
     renderApp();
-    document.getElementById('post-content')?.focus();
+    requestAnimationFrame(() => {
+      document.getElementById('inline-reply-composer')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      document.getElementById('post-content')?.focus();
+    });
     return;
   }
 
   if (action === 'thread') {
-    state.threadRoot = post.context || post.id;
-    state.mode = 'thread';
-    state.cursor = null;
-    state.hasMore = true;
-    state.loadingFeed = true;
-    renderApp();
-    try {
-      await loadFeed({ append: false });
-      setStatus(`Thread view loaded.`, 'ok');
-    } catch (e) {
-      setStatus(e.message || 'Thread load failed.', 'error');
-    } finally {
-      state.loadingFeed = false;
-      renderApp();
-    }
+    await openThreadForPost(post);
     return;
   }
 
@@ -294,12 +368,16 @@ function bindDelegatedEvents() {
     const ft = ev.target.closest('[data-feed-tab]');
     if (ft) {
       state.feedTab = ft.getAttribute('data-feed-tab');
+      state.replyingTo = null;
+      state._composerValue = '';
+      state._composerDraftLen = 0;
+      state._composerMediaFiles = [];
       state.cursor = null;
       state.hasMore = true;
       renderApp();
       try {
         state.loadingFeed = true;
-        await loadFeed({ append: false });
+        await loadFeed({ append: false, autoPaginate: true });
       } catch (e) {
         setStatus(e.message, 'error');
       } finally {
@@ -317,40 +395,11 @@ function bindDelegatedEvents() {
     }
 
     if (ev.target.closest('#sidebar-post-btn')) {
+      state.replyingTo = null;
+      state._composerMediaFiles = [];
       setHash('/home');
-      document.getElementById('post-content')?.focus();
-      return;
-    }
-
-    if (ev.target.closest('#refresh-btn')) {
-      state.cursor = null;
-      state.hasMore = true;
-      try {
-        state.loadingFeed = true;
-        renderApp();
-        await loadFeed({ append: false });
-        setStatus(`Loaded ${state.posts.length} posts.`, 'ok');
-      } catch (e) {
-        setStatus(e.message, 'error');
-      } finally {
-        state.loadingFeed = false;
-        renderApp();
-      }
-      return;
-    }
-
-    if (ev.target.closest('#load-more-btn')) {
-      if (!state.hasMore) return;
-      try {
-        state.loadingFeed = true;
-        renderApp();
-        await loadFeed({ append: true });
-      } catch (e) {
-        setStatus(e.message, 'error');
-      } finally {
-        state.loadingFeed = false;
-        renderApp();
-      }
+      renderApp();
+      requestAnimationFrame(() => document.getElementById('post-content')?.focus());
       return;
     }
 
@@ -362,32 +411,6 @@ function bindDelegatedEvents() {
       return;
     }
 
-    if (ev.target.closest('#feed-query-toggle')) {
-      renderFeedQueryModal();
-      const modal = document.getElementById('feed-query-modal');
-      modal?.classList.remove('hidden');
-      modal?.setAttribute('aria-hidden', 'false');
-      return;
-    }
-
-    if (ev.target.closest('#feed-query-close') || ev.target.id === 'feed-query-modal') {
-      const modal = document.getElementById('feed-query-modal');
-      modal?.classList.add('hidden');
-      modal?.setAttribute('aria-hidden', 'true');
-      return;
-    }
-
-    if (ev.target.closest('#feed-query-copy')) {
-      const code = document.getElementById('feed-query-code')?.textContent || '';
-      try {
-        await navigator.clipboard.writeText(code);
-        setStatus('Query copied.', 'ok');
-      } catch {
-        setStatus('Copy failed.', 'error');
-      }
-      return;
-    }
-
     if (ev.target.closest('#lineage-load-btn')) {
       const input = document.getElementById('lineage-input');
       const v = (input?.value || '').trim();
@@ -395,9 +418,19 @@ function bindDelegatedEvents() {
         setStatus('Enter a parent transaction id.', 'error');
         return;
       }
-      state.forksLineageRoot = v;
+      state.forksLineageDraft = null;
       setHash(`/forks/${v}`);
       await syncRouteAndFeed();
+      return;
+    }
+
+    const removeMedia = ev.target.closest('[data-remove-media]');
+    if (removeMedia) {
+      const i = Number.parseInt(removeMedia.getAttribute('data-remove-media'), 10);
+      if (Number.isFinite(i)) {
+        state._composerMediaFiles = (state._composerMediaFiles || []).filter((_, idx) => idx !== i);
+        renderApp();
+      }
       return;
     }
 
@@ -413,24 +446,65 @@ function bindDelegatedEvents() {
       return;
     }
 
-    const follow = ev.target.closest('[data-follow]');
-    if (follow) {
-      const addr = follow.getAttribute('data-follow');
-      const list = followingAddresses();
-      if (!list.includes(addr)) {
-        list.push(addr);
-        saveFollowingAddresses(list);
-        setStatus(`Following ${shortAddress(addr)}`, 'ok');
+    const followToggle = ev.target.closest('[data-follow-toggle]');
+    if (followToggle) {
+      ev.preventDefault();
+      const addr = followToggle.getAttribute('data-address');
+      if (!addr) return;
+      try {
+        const nowFollowing = await applyFollowToggle(addr, state.walletAddress);
+        const chainNote =
+          nowFollowing && state.walletAddress && addr !== state.walletAddress
+            ? ' Follow transaction sent to Arweave.'
+            : '';
+        setStatus(
+          nowFollowing
+            ? `Following ${shortAddress(addr)}.${chainNote}`
+            : `Unfollowed ${shortAddress(addr)}.`,
+          'ok'
+        );
+      } catch (e) {
+        setStatus(e?.message || 'Could not publish follow on Arweave.', 'error');
       }
+      renderApp();
       return;
+    }
+
+    const postCard = ev.target.closest('.post-card[data-post-id]');
+    if (postCard && postCard.closest('#feed-list')) {
+      const skip =
+        ev.target.closest('button, a, video, audio, label, input, textarea, select, [data-no-thread-open]');
+      const sel =
+        typeof globalThis.getSelection === 'function' ? globalThis.getSelection()?.toString()?.trim() : '';
+      if (!skip && !sel) {
+        const postId = postCard.getAttribute('data-post-id');
+        if (postId) {
+          const post = state.byId.get(postId) || (await fetchPostById(postId));
+          if (post) {
+            await openThreadForPost(post);
+          }
+          return;
+        }
+      }
     }
 
     await handlePostAction(ev);
   });
 
+  document.body.addEventListener('change', (ev) => {
+    if (ev.target.id === 'composer-media-input') {
+      appendComposerMediaFiles(ev.target.files);
+      ev.target.value = '';
+      renderApp();
+    }
+  });
+
   document.body.addEventListener('input', (ev) => {
     if (ev.target.id === 'post-content') {
       updateComposerMetrics();
+    }
+    if (ev.target.id === 'lineage-input') {
+      state.forksLineageDraft = ev.target.value;
     }
   });
 
@@ -455,14 +529,15 @@ function bindDelegatedEvents() {
     syncRouteAndFeed();
   });
 
-  document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') {
-      const modal = document.getElementById('feed-query-modal');
-      if (modal && !modal.classList.contains('hidden')) {
-        modal.classList.add('hidden');
-        modal.setAttribute('aria-hidden', 'true');
-      }
-    }
+  document.body.addEventListener('keydown', async (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    const el = ev.target;
+    if (!el?.classList?.contains('post-card') || !el.closest('#feed-list')) return;
+    ev.preventDefault();
+    const postId = el.getAttribute('data-post-id');
+    if (!postId) return;
+    const post = state.byId.get(postId) || (await fetchPostById(postId));
+    if (post) await openThreadForPost(post);
   });
 }
 

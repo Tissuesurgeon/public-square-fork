@@ -1,8 +1,7 @@
 import { state } from './state.js';
 import { postCardHtml, applyPostAvatars, escapeHtml } from './components/postCard.js';
 import { shortAddress, avatarDataUrlForAddress } from './utils/wallet.js';
-import { filterPostsByFollowing } from './feed.js';
-import { formatFeedIntegrationQuery } from './graphql.js';
+import { filterPostsByFollowing, effectiveFollowingAddresses, isFollowing } from './feed.js';
 import { MOCK_POSTS } from './mock/posts.js';
 import { FORK_OF_SEED } from './constants.js';
 
@@ -45,6 +44,33 @@ export function toggleLike(postId) {
   } catch {
     /* ignore */
   }
+}
+
+/**
+ * Group posts by thread root (`context` tag / field). Root post first, then replies oldest → newest.
+ */
+function nestPostsIntoThreads(posts) {
+  const byKey = new Map();
+  for (const p of posts) {
+    const key = p.context || p.id;
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(p);
+  }
+  const groups = [];
+  for (const [threadKey, group] of byKey) {
+    const rootPost = group.find((x) => x.id === threadKey) || null;
+    const replies = group
+      .filter((x) => x.id !== threadKey)
+      .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+    groups.push({ threadKey, rootPost, replies });
+  }
+  const groupTs = ({ rootPost, replies }) => {
+    const all = rootPost ? [rootPost, ...replies] : replies;
+    if (!all.length) return 0;
+    return Math.max(...all.map((p) => p.timestamp || 0));
+  };
+  groups.sort((a, b) => groupTs(b) - groupTs(a));
+  return groups;
 }
 
 function postsForDisplay() {
@@ -109,7 +135,7 @@ export function renderSidebar() {
     <div class="sidebar-wallet-fallback" aria-label="Wallet (compact layout)">
       <button type="button" class="btn-connect sidebar-wallet-fallback-btn wallet-connect-trigger">Connect Wallet</button>
     </div>
-    <div class="sidebar-toolbar" role="toolbar" aria-label="Theme">
+    <div class="sidebar-toolbar" role="toolbar" aria-label="Theme and display">
       <button type="button" id="theme-toggle" class="icon-btn sidebar-theme-btn" aria-label="Toggle theme">🌙</button>
     </div>
   `;
@@ -139,6 +165,59 @@ export function renderTopBar() {
   }
 }
 
+function composerMediaRowHtml() {
+  const files = state._composerMediaFiles || [];
+  const chips = files
+    .map(
+      (f, i) =>
+        `<span class="composer-media-chip">${escapeHtml(f.name || 'attachment')} <button type="button" class="composer-media-remove" data-remove-media="${i}" aria-label="Remove attachment">×</button></span>`
+    )
+    .join('');
+  return `
+    <div class="composer-media-row">
+      <label class="composer-media-pick">
+        <input type="file" id="composer-media-input" class="sr-only" accept="image/*,video/*" multiple />
+        <span class="composer-media-pick-label">Add photo or video</span>
+      </label>
+      <div class="composer-media-chips">${chips}</div>
+    </div>`;
+}
+
+function inlineReplyComposerHtml() {
+  if (!state.replyingTo) return '';
+  const preview = state.replyingTo.content.replace(/\s+/g, ' ').slice(0, 80);
+  const len = state._composerDraftLen ?? 0;
+  return `
+    <div class="inline-reply-wrap" id="inline-reply-composer">
+      <div class="reply-context inline-reply-context">
+        <span>Replying to ${escapeHtml(shortAddress(state.replyingTo.actorAddress))}: ${escapeHtml(preview)}</span>
+        <button type="button" id="clear-reply-btn" class="text-btn">Cancel</button>
+      </div>
+      <form id="composer-form" class="composer composer-inline">
+        <label class="sr-only" for="post-content">Reply</label>
+        <textarea id="post-content" maxlength="500" rows="3" placeholder="Post your reply (caption optional if you add media)"></textarea>
+        ${composerMediaRowHtml()}
+        <div class="composer-toolbar">
+          <div class="composer-actions">
+            <span id="composer-count" class="char-count">${len} / 500</span>
+            <button type="submit" id="publish-btn" class="btn-primary" ${state.publishing ? 'disabled' : ''}>${state.publishing ? 'Posting…' : 'Reply'}</button>
+          </div>
+        </div>
+      </form>
+    </div>`;
+}
+
+function restoreComposerDraftFromState() {
+  const ta = document.getElementById('post-content');
+  if (ta && state._composerValue != null) {
+    ta.value = state._composerValue;
+  }
+  const count = document.getElementById('composer-count');
+  if (count && ta) {
+    count.textContent = `${ta.value.length} / 500`;
+  }
+}
+
 export function renderComposer() {
   const wrap = document.getElementById('composer-wrap');
   if (!wrap) return;
@@ -153,17 +232,16 @@ export function renderComposer() {
     wrap.classList.add('hidden');
     return;
   }
+
+  if (state.replyingTo) {
+    wrap.innerHTML = '';
+    wrap.classList.add('hidden');
+    return;
+  }
+
   wrap.classList.remove('hidden');
 
   let ctx = '';
-  if (state.replyingTo) {
-    const preview = state.replyingTo.content.replace(/\s+/g, ' ').slice(0, 80);
-    ctx = `
-      <div class="reply-context" id="reply-context">
-        <span>Replying to ${escapeHtml(shortAddress(state.replyingTo.actorAddress))}: ${escapeHtml(preview)}</span>
-        <button type="button" id="clear-reply-btn" class="text-btn">Clear</button>
-      </div>`;
-  }
   if (state.forkingFrom) {
     const preview = state.forkingFrom.content.replace(/\s+/g, ' ').slice(0, 80);
     ctx += `
@@ -178,12 +256,9 @@ export function renderComposer() {
     ${ctx}
     <form id="composer-form" class="composer">
       <label class="sr-only" for="post-content">What's happening?</label>
-      <textarea id="post-content" maxlength="500" rows="3" placeholder="What's happening?"></textarea>
+      <textarea id="post-content" maxlength="500" rows="3" placeholder="What's happening? (caption optional if you add media)"></textarea>
+      ${composerMediaRowHtml()}
       <div class="composer-toolbar">
-        <label class="image-upload-placeholder" title="Image upload coming soon">
-          <input type="file" accept="image/*" disabled />
-          <span>🖼</span>
-        </label>
         <div class="composer-actions">
           <span id="composer-count" class="char-count">${len} / 500</span>
           <button type="submit" id="publish-btn" class="btn-primary" ${state.publishing ? 'disabled' : ''}>${state.publishing ? 'Posting…' : 'Post'}</button>
@@ -192,10 +267,7 @@ export function renderComposer() {
     </form>
   `;
 
-  const ta = document.getElementById('post-content');
-  if (ta && state._composerValue != null) {
-    ta.value = state._composerValue;
-  }
+  restoreComposerDraftFromState();
 }
 
 export function renderFeedTabs() {
@@ -214,6 +286,11 @@ export function renderFeedTabs() {
       ? `<button type="button" role="tab" class="feed-tab active" data-action="thread-tab" disabled>Thread</button>`
       : '';
 
+  const threadExit =
+    state.mode === 'thread'
+      ? `<div class="feed-thread-exit"><button type="button" class="text-btn" id="exit-thread-btn">← Home</button></div>`
+      : '';
+
   el.innerHTML = `
     <div class="feed-tabs-inner" role="tablist">
       ${tab('foryou', 'For You')}
@@ -221,12 +298,7 @@ export function renderFeedTabs() {
       ${tab('latest', 'Latest')}
       ${threadTab}
     </div>
-    <div class="feed-toolbar-actions">
-      ${state.mode === 'thread' ? '<button type="button" class="text-btn" id="exit-thread-btn">← Home</button>' : ''}
-      <button type="button" class="text-btn" id="refresh-btn" ${state.loadingFeed ? 'disabled' : ''}>Refresh</button>
-      <button type="button" class="text-btn" id="load-more-btn" ${state.loadingFeed || !state.hasMore ? 'disabled' : ''}>Load more</button>
-      <button type="button" class="text-btn" id="feed-query-toggle">GraphQL</button>
-    </div>
+    ${threadExit}
   `;
 }
 
@@ -239,7 +311,8 @@ export function renderFeedTitle() {
     title.textContent = 'Home';
     if (cap) {
       if (state.feedTab === 'following') {
-        cap.textContent = 'Posts from wallets you follow (stored locally).';
+        cap.textContent =
+          'Posts from wallets you follow (on-chain Follow activity + this device).';
       } else {
         cap.textContent =
           'Same Arweave feed as the original ChronoWire Public Square (App-Name ChronoWire-Public-Square).';
@@ -265,7 +338,7 @@ export function renderFeedTitle() {
     }
   } else if (state.nav === 'settings') {
     title.textContent = 'Settings';
-    if (cap) cap.textContent = 'Theme and local preferences.';
+    if (cap) cap.textContent = 'Bio, following list, and local preferences.';
   }
 
   if (state.mode === 'thread' && state.threadRoot) {
@@ -299,7 +372,9 @@ export function renderForksPanel() {
   el.innerHTML = `
     <div class="forks-controls">
       <label class="sr-only" for="lineage-input">Parent transaction id</label>
-      <input type="text" id="lineage-input" class="lineage-input" placeholder="Parent tx id for lineage…" value="${escapeHtml(state.forksLineageRoot || '')}" />
+      <input type="text" id="lineage-input" class="lineage-input" placeholder="Parent post tx id (not the seed manifest)…" value="${escapeHtml(
+        state.forksLineageDraft != null ? state.forksLineageDraft : state.forksLineageRoot || ''
+      )}" />
       <button type="button" id="lineage-load-btn" class="btn-secondary">Load forks</button>
     </div>
     <p class="fork-seed-meta">Seed lineage: <code>${FORK_OF_SEED}</code></p>
@@ -315,7 +390,7 @@ export function renderFeed() {
     list.innerHTML =
       state.nav === 'notifications'
         ? '<p class="placeholder-card">No notifications yet.</p>'
-        : '<p class="placeholder-card">Use the moon/sun toggle for theme. Following list is edited from the right panel.</p>';
+        : '<p class="placeholder-card">Theme: moon/sun at the bottom of the sidebar. Following: follow from posts or Suggested, manage in Settings.</p>';
     if (empty) empty.classList.add('hidden');
     return;
   }
@@ -335,7 +410,7 @@ export function renderFeed() {
       empty.classList.remove('hidden');
       empty.textContent =
         state.nav === 'home' && state.feedTab === 'following'
-          ? 'Follow wallets from the right panel to see them here.'
+          ? 'Follow people from posts or Who to follow. Connect a wallet so follows are also stored on Arweave.'
           : state.nav === 'profile' && state.profileTab === 'media'
             ? 'No media posts in this protocol version.'
             : 'No posts found for this view.';
@@ -344,8 +419,38 @@ export function renderFeed() {
   }
 
   if (empty) empty.classList.add('hidden');
-  list.innerHTML = displayPosts.map((p) => postCardHtml(p, { liked: liked.has(p.id) })).join('');
+
+  const postOpts = (p) => ({
+    liked: liked.has(p.id),
+    following: isFollowing(p.actorAddress),
+    showFollowBtn: !state.walletAddress || p.actorAddress !== state.walletAddress
+  });
+
+  const threaded = nestPostsIntoThreads(displayPosts);
+  list.innerHTML = threaded
+    .map(({ threadKey, rootPost, replies }) => {
+      let block = '<div class="post-thread-group">';
+      if (rootPost) {
+        block += postCardHtml(rootPost, postOpts(rootPost));
+        if (state.replyingTo?.id === rootPost.id) block += inlineReplyComposerHtml();
+      } else if (replies.length) {
+        block += `<div class="post-thread-orphan"><p class="post-thread-orphan-label">Replies in thread <span class="mono">${escapeHtml(shortAddress(threadKey))}</span></p>`;
+      }
+      for (const r of replies) {
+        block += '<div class="post-reply-nest">';
+        block += postCardHtml(r, postOpts(r));
+        if (state.replyingTo?.id === r.id) block += inlineReplyComposerHtml();
+        block += '</div>';
+      }
+      if (!rootPost && replies.length) block += '</div>';
+      block += '</div>';
+      return block;
+    })
+    .join('');
   applyPostAvatars(list);
+  if (state.replyingTo) {
+    restoreComposerDraftFromState();
+  }
 }
 
 export function renderRightPanel() {
@@ -353,7 +458,8 @@ export function renderRightPanel() {
   if (!el) return;
 
   const trending = ['#permaweb', '#arweave', '#PublicSquare', '#ChronoWire'];
-  const actors = [...new Set(state.posts.map((p) => p.actorAddress))].slice(0, 5);
+  const actors = [...new Set(state.posts.map((p) => p.actorAddress))].slice(0, 8);
+  const followCount = effectiveFollowingAddresses().length;
 
   el.innerHTML = `
     <div class="rp-section">
@@ -363,16 +469,21 @@ export function renderRightPanel() {
       </ul>
     </div>
     <div class="rp-section">
-      <h3 class="rp-title">Suggested</h3>
+      <h3 class="rp-title">Who to follow</h3>
+      <p class="rp-muted rp-follow-hint">With a connected wallet, Follow is written to Arweave. Without a wallet, follows stay on this device only.</p>
       <ul class="rp-list">
-        ${actors.length ? actors.map((a) => `
+        ${actors.length ? actors.map((a) => {
+          const following = isFollowing(a);
+          return `
           <li class="rp-user">
             <img class="rp-av" src="${avatarDataUrlForAddress(a)}" alt="" width="32" height="32" />
-            <span>${escapeHtml(shortAddress(a))}</span>
-            <button type="button" class="btn-follow" data-follow="${escapeHtml(a)}">Follow</button>
-          </li>`).join('')
+            <span class="rp-user-label">${escapeHtml(shortAddress(a))}</span>
+            <button type="button" class="btn-follow ${following ? 'is-following' : ''}" data-follow-toggle data-address="${escapeHtml(a)}" aria-pressed="${following}">${following ? 'Following' : 'Follow'}</button>
+          </li>`;
+        }).join('')
           : '<li class="rp-muted">Load the feed to see wallets.</li>'}
       </ul>
+      ${followCount > 0 ? `<p class="rp-muted rp-following-count">Following <strong>${followCount}</strong> — edit in Settings.</p>` : ''}
     </div>
     <div class="rp-section rp-ai">
       <h3 class="rp-title">🧠 AI insights</h3>
@@ -435,22 +546,32 @@ export function renderSettingsForm() {
       return '';
     }
   })();
+  const following = effectiveFollowingAddresses();
   slot.innerHTML = `
     <div class="settings-card">
       <label for="bio-input">Bio (local only)</label>
       <textarea id="bio-input" rows="3" maxlength="160">${escapeHtml(bio)}</textarea>
       <button type="button" id="save-bio-btn" class="btn-primary">Save bio</button>
     </div>
+    <div class="settings-card settings-following-card">
+      <h3 class="settings-card-title">Following</h3>
+      <p class="settings-hint">Follow merges on-chain Follow transactions (this app) with local follows. Unfollow hides someone in this browser even if a Follow tx exists on-chain.</p>
+      ${
+        following.length === 0
+          ? '<p class="rp-muted">You are not following anyone yet. Use <strong>Follow</strong> on posts or under Who to follow.</p>'
+          : `<ul class="following-settings-list">
+        ${following
+          .map(
+            (addr) => `<li class="following-settings-row">
+            <span class="mono following-settings-addr" title="${escapeHtml(addr)}">${escapeHtml(shortAddress(addr))}</span>
+            <button type="button" class="btn-follow btn-follow-unfollow" data-follow-toggle data-address="${escapeHtml(addr)}">Unfollow</button>
+          </li>`
+          )
+          .join('')}
+      </ul>`
+      }
+    </div>
   `;
-}
-
-export function renderFeedQueryModal() {
-  const modal = document.getElementById('feed-query-modal');
-  const code = document.getElementById('feed-query-code');
-  if (!modal || !code) return;
-  if (state.feedQueryVariables) {
-    code.textContent = formatFeedIntegrationQuery(state.feedQueryVariables);
-  }
 }
 
 export function renderApp() {

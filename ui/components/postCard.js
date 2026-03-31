@@ -22,34 +22,61 @@ export function formatDate(timestamp) {
   });
 }
 
+function postAttachmentsHtml(post) {
+  const attachments = post.attachments || [];
+  if (!attachments.length) return '';
+  const base = ARWEAVE_GATEWAY.replace(/\/+$/, '');
+  const parts = attachments.map((a) => {
+    const url = `${base}/raw/${escapeHtml(a.id)}`;
+    const isVideo = (a.mediaType || '').toLowerCase().startsWith('video/');
+    if (isVideo) {
+      return `<video class="post-media-video" controls playsinline preload="metadata" src="${url}"></video>`;
+    }
+    return `<img class="post-media-img" src="${url}" alt="" loading="lazy" decoding="async" />`;
+  });
+  return `<div class="post-media">${parts.join('')}</div>`;
+}
+
 /**
  * @param {object} post
- * @param {{ liked: boolean }} opts
+ * @param {{ liked?: boolean, following?: boolean, showFollowBtn?: boolean }} opts
  */
-export function postCardHtml(post, opts = { liked: false }) {
+export function postCardHtml(post, opts = {}) {
+  const liked = opts.liked ?? false;
+  const following = opts.following ?? false;
+  const showFollowBtn = opts.showFollowBtn ?? true;
   const safeTx = escapeHtml(post.id);
   const actor = escapeHtml(shortAddress(post.actorAddress));
   const fullWallet = escapeHtml(post.actorAddress);
+  const addrAttr = escapeHtml(post.actorAddress);
   const forkRoot = escapeHtml(post.forkOf);
   const forkBadge = post.forkOf
     ? `<span class="post-fork-meta">🧬 fork of <button type="button" class="linkish" data-action="lineage" data-lineage-root="${forkRoot}">${escapeHtml(shortAddress(post.forkOf))}</button></span>`
     : '';
 
+  const followBtn = showFollowBtn
+    ? `<button type="button" class="btn-follow post-follow-btn ${following ? 'is-following' : ''}" data-follow-toggle data-address="${addrAttr}" aria-pressed="${following}">${following ? 'Following' : 'Follow'}</button>`
+    : '';
+
   return `
-    <article class="post-card" data-post-id="${safeTx}">
+    <article class="post-card" data-post-id="${safeTx}" tabindex="0">
       <div class="post-card-inner">
-        <img class="post-avatar" src="" alt="" data-addr="${escapeHtml(post.actorAddress)}" width="40" height="40" />
+        <img class="post-avatar" src="" alt="" data-addr="${addrAttr}" width="40" height="40" />
         <div class="post-body">
           <div class="post-header">
-            <span class="post-name">${actor}</span>
-            <span class="post-handle" title="${fullWallet}">${fullWallet.slice(0, 8)}…</span>
-            <span class="post-dot">·</span>
-            <time class="post-time">${escapeHtml(formatDate(post.timestamp))}</time>
+            <div class="post-header-text">
+              <span class="post-name">${actor}</span>
+              <span class="post-handle" title="${fullWallet}">${fullWallet.slice(0, 8)}…</span>
+              <span class="post-dot">·</span>
+              <time class="post-time">${escapeHtml(formatDate(post.timestamp))}</time>
+            </div>
+            ${followBtn}
           </div>
-          <div class="post-content">${renderMarkdown(post.content)}</div>
+          <div class="post-content">${post.content ? renderMarkdown(post.content) : ''}</div>
+          ${postAttachmentsHtml(post)}
           ${forkBadge ? `<div class="post-fork-row">${forkBadge}</div>` : ''}
           <div class="post-actions">
-            <button type="button" class="post-action ${opts.liked ? 'active' : ''}" data-action="like" data-post-id="${safeTx}" aria-pressed="${opts.liked}">♥ Like</button>
+            <button type="button" class="post-action ${liked ? 'active' : ''}" data-action="like" data-post-id="${safeTx}" aria-pressed="${liked}">♥ Like</button>
             <button type="button" class="post-action" data-action="reply" data-post-id="${safeTx}">Reply</button>
             <button type="button" class="post-action" data-action="thread" data-post-id="${safeTx}">Thread</button>
             <button type="button" class="post-action" data-action="share" data-post-id="${safeTx}">Share</button>

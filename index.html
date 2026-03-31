@@ -21,7 +21,9 @@
 
       <div class="main-stream">
         <header class="stream-topbar">
-          
+          <div class="stream-topbar-inner">
+            <h1 id="feed-title" class="stream-title">Home</h1>
+          </div>
         </header>
 
         <div id="feed-tabs" class="feed-tabs-host"></div>
@@ -54,31 +56,6 @@
           </p>
         </div>
       </aside>
-    </div>
-
-    <div
-      id="feed-query-modal"
-      class="feed-query-modal hidden"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="feed-query-title"
-      aria-hidden="true"
-    >
-      <div class="feed-query-dialog">
-        <header class="feed-query-header">
-          <div>
-            <h2 id="feed-query-title">Feed GraphQL</h2>
-            <p class="feed-query-subtitle">Query text for this feed view.</p>
-          </div>
-          <button type="button" id="feed-query-close" class="feed-query-close" aria-label="Close">×</button>
-        </header>
-        <div class="feed-query-body">
-          <pre class="feed-query-code"><code id="feed-query-code"></code></pre>
-        </div>
-        <footer class="feed-query-footer">
-          <button type="button" id="feed-query-copy" class="feed-query-copy">Copy query</button>
-        </footer>
-      </div>
     </div>
 
     <script type="module" src="./app.js"></script>

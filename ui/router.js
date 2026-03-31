@@ -2,10 +2,13 @@
  * Hash routing: #/, #/explore, #/notifications, #/profile, #/forks, #/forks/<txId>, #/settings
  */
 export function parseRoute() {
-  const raw = (globalThis.location.hash || '#/').replace(/^#/, '') || '/';
+  const hash = globalThis.location.hash || '#/';
+  const raw = hash.replace(/^#/, '') || '/';
   const parts = raw.split('/').filter(Boolean);
   const page = parts[0] || 'home';
-  const param = parts[1] || null;
+  /** Prefer explicit /forks/<id> match so the parent tx id is never dropped if path parsing differs. */
+  const forkMatch = hash.match(/#\/forks\/([^/?#]+)/);
+  const param = forkMatch ? forkMatch[1] : parts[1] || null;
 
   const navMap = {
     home: 'home',

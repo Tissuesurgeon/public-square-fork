@@ -26,5 +26,11 @@ export const state = {
   statusType: 'neutral',
   profileTab: 'posts',
   /** GraphQL lineage target when nav === 'forks' */
-  forksLineageRoot: null
+  forksLineageRoot: null,
+  /** Draft text in the forks parent-id field (survives renderApp while typing). */
+  forksLineageDraft: null,
+  /** Wallets discovered from Follow txs (same App-Name) */
+  onChainFollowTargets: [],
+  /** Pending `File` objects for next post/reply */
+  _composerMediaFiles: []
 };

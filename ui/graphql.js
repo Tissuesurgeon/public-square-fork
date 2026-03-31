@@ -55,6 +55,29 @@ export function baseTags() {
   ];
 }
 
+/** GraphQL tag filter for on-chain Follow activities by follower wallet. */
+export function followQueryTags(actorAddress) {
+  const appNames = resolveFeedAppNames();
+  return [
+    { name: 'App-Name', values: appNames },
+    { name: 'Type', values: ['activity'] },
+    { name: 'Activity-Type', values: ['Follow'] },
+    { name: 'Actor', values: [actorAddress] }
+  ];
+}
+
+/**
+ * Fork lineage feed: same activity shape as notes but no App-Name filter so forks from any
+ * compatible client still appear in GraphQL results.
+ */
+export function forkLineageQueryTags(lineageRootTxId) {
+  return [
+    { name: 'Type', values: ['activity'] },
+    { name: 'Activity-Type', values: ['Note'] },
+    { name: 'Fork-Of', values: [lineageRootTxId] }
+  ];
+}
+
 export function cloneTagFilters(tags) {
   return tags.map((tag) => ({
     name: tag.name,
